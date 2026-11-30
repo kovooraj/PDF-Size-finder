@@ -1130,7 +1130,7 @@ function renderNest(){
   const what = {folding_carton: "cartons per sheet", commercial: "pieces per sheet", pouch: "pouches across the web", roll_label: "labels across the web"}[res.product_type];
   host.innerHTML = `<div class="nest-head"><h2>Imposition</h2><span class="beta" title="Layouts are a planning estimate. Prepress confirms the final imposition.">Beta</span>
       <span class="muted">${what || ""}</span><div class="spacer"></div>
-      ${item && item.kind === "sheet" ? `<div class="seg" role="group" aria-label="Layout"><button data-nm="nested" aria-pressed="${nestMode === "nested"}" title="Dies turned and fitted into each other's gaps">Nested</button><button data-nm="straight" aria-pressed="${nestMode === "straight"}" title="Plain rows, every die the same way">Straight rows</button></div>` : ""}
+      ${item && item.kind === "sheet" ? `<div class="seg" role="group" aria-label="Layout"><button data-nm="nested" aria-pressed="${nestMode === "nested"}" title="Dies turned and fitted into each other's gaps">Nested</button><button data-nm="straight" aria-pressed="${nestMode === "straight"}" title="${item.gutterKey === "folding_carton" ? "Exactly how the Pricing Engine lays the sheet out" : "Plain rows, every piece the same way"}">${item.gutterKey === "folding_carton" ? "Pricing Engine" : "Straight rows"}</button></div>` : ""}
       ${item ? `<button class="btn" id="nestCfgBtn" aria-expanded="${nestOpen}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg>${item.kind === "sheet" ? "Sheets & spacing" : "Web & spacing"}</button>` : ""}</div>
     <div class="nest-body" id="nestBody">${item ? `<div class="nest-wait">Working out the layouts…</div>` : `<div class="nest-wait">We need the product size before we can lay it out.</div>`}</div>`;
   if (!item) return;
@@ -1155,9 +1155,12 @@ function renderNest(){
 
 // Straight rows: every die the same way in a plain grid (what the Pricing Engine assumes).
 function straightOf(item, r, gutter){
-  const pl = Nesting.nestRect(item.die.w, item.die.h, gutter, r.usable, false);
+  // Cartons: exactly the Pricing Engine's layout. Print: plain rows.
+  const pl = item.gutterKey === "folding_carton"
+    ? Nesting.pricingEngineLayout(item.die.w, item.die.h, Math.min(r.sheet.w, r.sheet.h), Math.max(r.sheet.w, r.sheet.h), r.sheet.press)
+    : {...Nesting.nestRect(item.die.w, item.die.h, gutter, r.usable, false), layout: "straight rows"};
   const dieArea = r.ups ? r.utilisation * r.sheet.w * r.sheet.h / r.ups : item.die.w * item.die.h;
-  return {...r, ups: pl.ups, placements: pl.placements, layout: "straight rows", turned90: pl.turned90,
+  return {...r, ups: pl.ups, placements: pl.placements, layout: pl.layout, turned90: !!pl.turned90,
     box: {w: item.die.w, h: item.die.h}, bitmapOffset: {x: 0, y: 0}, mask: null,
     utilisation: pl.ups * dieArea / (r.sheet.w * r.sheet.h), nestedUps: r.ups, tighterGutter: null};
 }

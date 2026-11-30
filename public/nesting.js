@@ -403,6 +403,36 @@
     return Math.max(0, X1, X2, Y1, Y2);
   }
 
+  /**
+   * The layout behind pricingEngineUps, for drawing: the engine's straight grid plus its one
+   * strip of turned pieces, whichever of its two arrangements fits more. Positions are from
+   * the usable-area origin; k = 0 has the flat length along the sheet's long side.
+   */
+  function pricingEngineLayout(flatL, flatH, sheetShort, sheetLong, press) {
+    const H2 = sheetShort - 0.625, I2 = sheetLong - (press === "Digital" ? 1.25 : 1.5);
+    const a = flatL + 0.125, b = flatH + 0.125, F = Math.floor;
+    const place = (n, perRow, px, py, k, x0, y0) => {
+      const out = [];
+      for (let i = 0; i < n; i++) out.push({ x: x0 + (i % perRow) * px, y: y0 + F(i / perRow) * py, k });
+      return out;
+    };
+    const grid = (cols, rows, px, py, k) => place(cols * rows, Math.max(1, cols), px, py, k, 0, 0);
+    // The engine's four arrangements (its IFS branches that can be true), largest wins.
+    const aCols = F(I2 / a), aRows = F(H2 / b), bCols = F(I2 / b), bRows = F(H2 / a);
+    const r1 = I2 - bCols * b, r2 = H2 - bRows * a, r3 = H2 - aRows * b, r4 = I2 - aCols * a;
+    const X1 = grid(bCols, bRows, b, a, 1);   // length along the short side
+    if (a <= r1 && b <= H2) X1.push(...place(F(H2 / b), 1, a, b, 0, bCols * b, 0));
+    const X2 = grid(bCols, bRows, b, a, 1);
+    if (a <= I2 && b <= r2) X2.push(...place(F(r2 / b), 1, a, b, 0, 0, bRows * a)); // engine counts one per leftover row
+    const Y1 = grid(aCols, aRows, a, b, 0);   // length along the long side
+    if (a <= r3 && b <= I2) Y1.push(...place(F(I2 / b), Math.max(1, F(I2 / b)), b, a, 1, 0, aRows * b));
+    const Y2 = grid(aCols, aRows, a, b, 0);
+    if (a <= H2 && b <= r4) Y2.push(...place(F(r4 / b), Math.max(1, F(r4 / b)), b, a, 1, aCols * a, 0)); // one per leftover column
+    const best = [X1, X2, Y1, Y2].reduce((m, c) => (c.length > m.length ? c : m), []);
+    const strip = best.some((p) => p.k !== best[0]?.k);
+    return { ups: best.length, placements: best, layout: strip ? "Pricing Engine layout: rows plus a turned strip" : "Pricing Engine layout: straight rows" };
+  }
+
   /** Exact rectangle fill, optionally mixing turned pieces into the leftover strip. */
   function nestRect(pw, ph, gutter, usable, allowMix) {
     const fit = (len, n) => (n > len + 1e-9 ? 0 : Math.floor((len + gutter + 1e-9) / (n + gutter)));
@@ -543,7 +573,7 @@
     return opts;
   }
 
-  const api = { RES, DEFAULTS, pricingEngineUps, dieFromOverlay, rectDie, rasterize, rotate, dilate, nestSheets, nestRect, nestWeb, turnSegs, usableOf };
+  const api = { RES, DEFAULTS, pricingEngineUps, pricingEngineLayout, dieFromOverlay, rectDie, rasterize, rotate, dilate, nestSheets, nestRect, nestWeb, turnSegs, usableOf };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.Nesting = api;
 })(typeof globalThis !== "undefined" ? globalThis : this);

@@ -303,6 +303,21 @@ def _outline_is_rectangular(f: PageFacts) -> bool:
     return perimeter > 0 and on_edge / perimeter >= 0.85
 
 
+def _merge_close(clusters, gap: float = 0.12 * PT_PER_IN):
+    """Parallel lines almost on top of each other are one score: a slit 0.08" beside a panel
+    score, or a score drawn in two halves 0.02" apart. Keep the longer line's position and add
+    the lengths."""
+    out = []
+    for cl in sorted(clusters, key=lambda c: c[0]):
+        if out and cl[0] - out[-1][0] <= gap:
+            prev = out[-1]
+            keep = prev if prev[1] >= cl[1] else cl
+            out[-1] = (keep[0], prev[1] + cl[1], min(prev[2], cl[2]), max(prev[3], cl[3]))
+        else:
+            out.append(tuple(cl))
+    return out
+
+
 def _find_carton_body(f: PageFacts) -> dict | None:
     """Four alternating body panels L, W, L, W between score lines, plus the depth."""
     c = f.classified
@@ -317,14 +332,14 @@ def _find_carton_body(f: PageFacts) -> dict | None:
         fh = fl[3] - fl[1]
         # a panel line needs real length: aligned tuck-flap slits at the top and bottom of the
         # sheet span the height but add up to almost nothing
-        vcl = [cl for cl in _clusters(ss, "v") if (cl[3] - cl[2]) >= 0.2 * fh and cl[1] >= 0.2 * fh]
+        vcl = [cl for cl in _merge_close(_clusters(ss, "v")) if (cl[3] - cl[2]) >= 0.2 * fh and cl[1] >= 0.2 * fh]
         bounds = sorted({fl[0], *[cl[0] for cl in vcl], fl[2]})
         alt = _alternating_panels(bounds)
         if not alt:
             continue
         i, a, b, gaps = alt
         body_x0, body_x1 = bounds[i], bounds[i + 4]
-        hcl = [cl for cl in _clusters(ss, "h")
+        hcl = [cl for cl in _merge_close(_clusters(ss, "h"))
                if min(cl[3], body_x1) - max(cl[2], body_x0) >= 0.4 * (body_x1 - body_x0)]
         hcl.sort(key=lambda cl: -cl[1])
         depth = abs(hcl[0][0] - hcl[1][0]) / PT_PER_IN if len(hcl) >= 2 else None
