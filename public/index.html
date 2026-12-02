@@ -81,8 +81,6 @@ input[type=file]{display:none}
 .beta{display:inline-block;margin-left:7px;padding:1px 6px;border-radius:5px;font-size:10px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;vertical-align:2px;color:#9a5b00;background:#fdf0d5;border:1px solid #f3d9a4}
 :root[data-theme="dark"] .beta{color:#f2c46d;background:#2f2512;border-color:#4a3a17}
 @media (prefers-color-scheme: dark){:root:not([data-theme="light"]) .beta{color:#f2c46d;background:#2f2512;border-color:#4a3a17}}
-.ptype.auto{grid-column:span 2;flex-direction:row;align-items:center;gap:10px}
-.ptype.auto .ic{margin:0}
 
 .switch{display:flex;align-items:flex-start;gap:10px;margin-top:16px;cursor:pointer}
 .switch input{position:absolute;opacity:0;pointer-events:none}
@@ -116,7 +114,7 @@ main{min-width:0;display:grid;gap:16px}
 .hero-steps em{font-style:normal;color:var(--line-2)}
 .hero h2.q{font-size:15px;margin:0 0 12px;text-align:left;display:flex;align-items:center;gap:9px}
 .hero h2.q i{display:inline-grid;place-items:center;width:22px;height:22px;border-radius:50%;background:var(--accent);color:var(--accent-ink);font-style:normal;font-size:12px}
-.hero .examples{grid-template-columns:repeat(5,1fr);margin:0 0 26px}
+.hero .examples{grid-template-columns:repeat(4,1fr);margin:0 0 26px}
 @media (max-width:900px){.hero .examples{grid-template-columns:1fr 1fr}}
 .hero button.ex{font:inherit;color:inherit;cursor:pointer;display:flex;flex-direction:column;align-items:flex-start;gap:2px;transition:.12s;position:relative}
 .hero button.ex:hover{border-color:var(--line-2)}
@@ -476,14 +474,12 @@ const store = {get(k, d){ try { const v = localStorage.getItem(k); return v == n
                set(k, v){ try { localStorage.setItem(k, JSON.stringify(v)); } catch {} }};
 
 const ICON = {
-  auto:'<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1"/><circle cx="12" cy="12" r="3"/></svg>',
   pouch:'<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M6 3h12l1 15a3 3 0 0 1-3 3H8a3 3 0 0 1-3-3L6 3z"/><path d="M6.3 7h11.4"/></svg>',
   folding_carton:'<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M12 3 4 7v10l8 4 8-4V7l-8-4z"/><path d="M4 7l8 4 8-4M12 11v10"/></svg>',
   roll_label:'<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="9" cy="12" r="6"/><circle cx="9" cy="12" r="2"/><path d="M9 6h10v12H9"/></svg>',
   commercial:'<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M7 3h7l4 4v14H7z"/><path d="M14 3v4h4M10 12h5M10 15h5"/></svg>',
 };
 const TYPES = [
-  {v:"auto", name:"Auto-detect", hint:"We work out the product from the file", beta:true},
   {v:"pouch", name:"Pouch", hint:"W × H × G"},
   {v:"folding_carton", name:"Folding carton", hint:"Flat + L × W × D"},
   {v:"roll_label", name:"Roll label", hint:"W × H per label"},
@@ -500,7 +496,7 @@ const LAYERS = [
   {k:"info", name:"Info areas"},
 ];
 
-let file = null, ptype = "auto", data = null, pageIdx = 0, detailTab = "measure";
+let file = null, ptype = null, data = null, pageIdx = 0, detailTab = "measure";
 let alertsOpen = store.get("dimAlertsOpen", false);
 let unit = store.get("dimUnit", "in");
 let layers = {info:true, image:true, ...store.get("dimLayers", {dims:true, cut:true, crease:true, trim:false, art:false, marks:false})};
@@ -535,19 +531,22 @@ const fmt = v => { const p = valParts(v); return p.main + p.unit; };
 
 // ---------- sidebar
 function renderTypes(){
-  $("#ptypes").innerHTML = TYPES.map(t => `<button type="button" role="radio" class="ptype${t.v==="auto"?" auto":""}" aria-checked="${t.v===ptype}" data-v="${t.v}">${ICON[t.v]}<span><b>${t.name}</b>${t.beta ? '<span class="beta" title="Auto-detect is still being tuned. Pick the product if you know it.">Beta</span>' : ""}<br><small>${t.hint}</small></span></button>`).join("");
+  $("#ptypes").innerHTML = TYPES.map(t => `<button type="button" role="radio" class="ptype" aria-checked="${t.v===ptype}" data-v="${t.v}">${ICON[t.v]}<span><b>${t.name}</b><br><small>${t.hint}</small></span></button>`).join("");
 }
 renderTypes();
-$("#ptypes").addEventListener("click", e => { const b = e.target.closest(".ptype"); if (!b) return; ptype = b.dataset.v; renderTypes(); if (!data) renderEmpty(!!file); });
+$("#ptypes").addEventListener("click", e => { const b = e.target.closest(".ptype"); if (!b) return; pickType(b.dataset.v); });
+// Choosing the product is required: there is no auto-detect. A file dropped first waits for it.
+function pickType(v){ ptype = v; renderTypes(); $("#go").disabled = !file; if (file && !data) run(); else if (!data) renderEmpty(!!file); }
 
 function setFile(f){
-  file = f; $("#go").disabled = !f;
+  file = f; $("#go").disabled = !f || !ptype;
   $("#pickArea").innerHTML = f ? `<div class="filechip">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M6 2h8l5 5v15H6z"/><path d="M14 2v5h5"/><text x="12.5" y="17" font-size="5.5" font-weight="700" fill="currentColor" stroke="none" text-anchor="middle">PDF</text></svg>
       <div><b title="${esc(f.name)}">${esc(f.name)}</b><span>${sizeText(f.size)}${f.size > cfg.direct_limit_bytes && cfg.large_uploads ? " · uploads to storage first" : ""}</span></div>
       <label class="link" for="file">Replace</label></div>`
     : $("#pickArea").innerHTML;
-  if (f) run();       // measure straight away; the button is for re-running with other settings
+  if (f && ptype) run();   // measure straight away; the button is for re-running with other settings
+  else if (f) { data = null; renderEmpty(true); }
 }
 $("#file").addEventListener("change", e => { const f = e.target.files[0]; if (f) setFile(f); e.target.value = ""; });
 // drag & drop anywhere on the page
@@ -578,16 +577,22 @@ const EXAMPLES = [
   {name:"Roll label", txt:"One label: W × H + shape", svg:'<svg viewBox="0 0 200 64" fill="none"><rect x="30" y="10" width="60" height="44" rx="9" stroke="var(--cut)" stroke-width="1.5"/><rect x="110" y="10" width="60" height="44" rx="9" stroke="var(--cut)" stroke-width="1.5" opacity=".45"/></svg>'},
   {name:"Commercial print", txt:"Trim W × H, bleed", svg:'<svg viewBox="0 0 200 64" fill="none"><rect x="58" y="12" width="84" height="44" fill="var(--accent-soft)"/><rect x="64" y="18" width="72" height="32" stroke="var(--trim)" stroke-width="1.5" stroke-dasharray="6 3"/><path d="M64 6v8M136 6v8M52 18h8M140 18h8" stroke="var(--marks)" stroke-width="1.5"/></svg>'},
 ];
-const AUTO_EX = {v:"auto", name:"Not sure", txt:"Auto-detect from the file (beta)", svg:'<svg viewBox="0 0 200 64" fill="none"><g transform="translate(76 8)" stroke="var(--accent)" stroke-width="2.2" stroke-linecap="round"><path d="M24 2v8M24 38v8M2 24h8M38 24h8M8.4 8.4l5.6 5.6M34 34l5.6 5.6M8.4 39.6l5.6-5.6M34 14l5.6-5.6"/><circle cx="24" cy="24" r="7"/></g></svg>'};
 const EX_TYPES = ["pouch", "folding_carton", "roll_label", "commercial"];
 function renderEmpty(hasFile){
   if (hasFile) {
+    if (!ptype) {
+      $("#main").innerHTML = `<section class="card hero start"><h1>Which product is this?</h1>
+        <p><b>${esc(file.name)}</b> is loaded. Choose the product and it is measured straight away.</p>
+        <div class="examples" role="radiogroup" aria-label="Product type">${EXAMPLES.map((x, i) => `<button type="button" role="radio" class="ex" data-v="${EX_TYPES[i]}" aria-checked="false">${x.svg}<b>${x.name}</b><span>${x.txt}</span></button>`).join("")}</div></section>`;
+      document.querySelectorAll(".hero .ex[data-v]").forEach(b => b.onclick = () => pickType(b.dataset.v));
+      return;
+    }
     $("#main").innerHTML = `<section class="card hero"><h1>Ready when you are</h1>
       <p><b>${esc(file.name)}</b> is loaded as <b>${esc(TYPES.find(x => x.v === ptype).name)}</b>. Change the product on the left if needed, then press <b>Find dimensions</b>.</p>
       <button class="primary" style="max-width:280px" onclick="run()">Find dimensions</button></section>`;
     return;
   }
-  const cards = [...EXAMPLES.map((x, i) => ({...x, v: EX_TYPES[i]})), AUTO_EX];
+  const cards = EXAMPLES.map((x, i) => ({...x, v: EX_TYPES[i]}));
   const chosen = TYPES.find(x => x.v === ptype);
   $("#main").innerHTML = `<section class="card hero start">
     <h1>Find the size of any artwork file</h1>
@@ -595,10 +600,10 @@ function renderEmpty(hasFile){
     <div class="hero-steps" aria-hidden="true"><span class="on"><b>1</b>Choose the product</span><em>→</em><span><b>2</b>Drop the PDF</span><em>→</em><span><b>3</b>Sizes and imposition</span></div>
     <h2 class="q"><i>1</i>What are you measuring?</h2>
     <div class="examples" role="radiogroup" aria-label="Product type">${cards.map(x => `<button type="button" role="radio" class="ex" data-v="${x.v}" aria-checked="${x.v === ptype}">${x.svg}<b>${x.name}</b><span>${x.txt}</span></button>`).join("")}</div>
-    <h2 class="q"><i>2</i>Drop the ${chosen.v === "auto" ? "artwork" : esc(chosen.name.toLowerCase())} PDF</h2>
+    <h2 class="q"><i>2</i>Drop the ${chosen ? esc(chosen.name.toLowerCase()) + " PDF" : "PDF"}</h2>
     <label class="drop" for="file"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V4m0 0L8 8m4-4 4 4"/><path d="M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/></svg><strong>Drop the PDF here</strong><span>${esc($("#limit")?.textContent || "or click to choose")}</span></label>
   </section>`;
-  document.querySelectorAll(".hero .ex[data-v]").forEach(b => b.onclick = () => { ptype = b.dataset.v; renderTypes(); renderEmpty(false); });
+  document.querySelectorAll(".hero .ex[data-v]").forEach(b => b.onclick = () => pickType(b.dataset.v));
 }
 renderEmpty(false);
 
@@ -663,7 +668,7 @@ async function sendFile(f){
 }
 let runId = 0;
 async function run(){
-  if (!file) return;
+  if (!file || !ptype) return;
   const me = ++runId, f = file;
   const go = $("#go"); go.disabled = true; go.textContent = "Measuring…";
   try {

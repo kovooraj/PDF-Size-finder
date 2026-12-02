@@ -11,7 +11,7 @@ A sales person uploads a customer's artwork PDF and gets the product dimensions:
 
 ## Using it
 
-Drop a PDF anywhere on the page, pick the product (or leave it on Auto-detect), and press **Find dimensions**.
+Pick the product (pouch, folding carton, roll label or commercial print), then drop the PDF; it is measured straight away. There is no auto-detect: if a file is dropped first, it waits for the product.
 The result shows each dimension as a tile, plus a preview with the dimension arrows drawn on the artwork.
 Hover a tile to highlight its arrow. Toggle layers (dimensions, dieline, folds, size box, artwork extents,
 crop marks), switch inches/mm, and click the preview (or **Expand**) for a full-screen viewer: scroll or pinch
