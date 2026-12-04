@@ -5,4 +5,6 @@ pikepdf>=9,<11
 numpy>=1.26,<3
 anthropic>=2.14,<3
 fastapi>=0.115
+# opentelemetry-api 1.46 changed get_logger(); FastAPI's built-in telemetry then fails every request (500).
+opentelemetry-api<1.46
 python-multipart>=0.0.9
