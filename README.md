@@ -31,7 +31,7 @@ to zoom, drag to move, `+`/`-`/`0` keys, Esc to close.
    clear of the die or trim, then grown over the frames, rules, swatches and labels around them. Everything
    inside is left out of the dieline, crop marks and artwork extents, and shown as "Info areas" in the preview.
    Small die-coloured marks away from the die (a 'Cutline' sample) are dropped too. Outlined (non-live) text
-   can't be read, but slugs outside the crop marks or die don't affect the size anyway.
+   isn't used for sizing, but slugs outside the crop marks or die don't affect the size anyway.
 3. **Size basis, in order:** PDF TrimBox → crop marks → dieline bounds → artwork extents (when the page has
    white space round the art) → page size. White fills, clipped-away art, registration items and dieline notes
    don't count as artwork, so empty margins never inflate the size.
@@ -47,7 +47,25 @@ to zoom, drag to move, `+`/`-`/`0` keys, Esc to close.
    auto-detected and Claude names a different one, the measurement rules re-run with that type, so the numbers
    still come from geometry. If the AI call fails, the measured result is still returned.
 
-7. **Imposition** (`public/nesting.js`, runs in the browser, so settings update instantly):
+7. **Colours** (`colors.py`, `inks.py`), under the preview:
+   - *Process (CMYK)*: which C, M, Y, K plates the artwork uses (dielines, crop marks and info panels left
+     out, so a magenta dieline doesn't count as magenta), images by colour space, and an RGB warning.
+   - *PANTONE & spot inks*: every PANTONE / PMS and other named ink, with its swatch (the alternate colour at
+     100% through the ink's tint transform; function types 0, 2, 3 and 4 are evaluated) and how many items use
+     it, gradients included (read from the page's shadings and patterns).
+   - *System colours* by role: dieline / cut, fold, score, perforation, glue, white ink, varnish, foil,
+     emboss, guides, info and registration (`All`).
+   - A printing-colour count and a copyable "Prints in:" line; warns when the dieline or folds are drawn in a
+     process colour (they would print) and when a pouch or label has no white ink.
+   - *PANTONE called out but not in the file* (`pantone_callouts.py`): when the artwork names a PANTONE in a
+     legend, ink list or swatch label ("PANTONE 2746 C", "PMS 186") that isn't a spot ink in the file, it is
+     listed as "Called out, not in the file" with what the swatch beside it is really built in (e.g. CMYK
+     100/100/22/25) and how many artwork items use that colour, so sales can confirm PANTONE vs CMYK with the
+     customer. Live text is read first; if it names no PANTONE, the page is read with OCR (MuPDF's built-in
+     Tesseract, 150 dpi, English model vendored in `artwork_dims/tessdata`, about 1 s a page).
+     `ARTWORK_DIMS_OCR=0` turns OCR off.
+
+8. **Imposition** (`public/nesting.js`, runs in the browser, so settings update instantly):
    - *Folding cartons*: the die outline is filled into a bitmap (32 px/in), grown by half the gutter, and copies
      are dropped row by row as close as the outline allows: straight, staggered, or head-to-tail (every other row
      turned 180°), die as drawn or turned 90°. A free-form pass also places dies one by one, in any of four

@@ -286,6 +286,37 @@ pre.raw{white-space:pre-wrap;word-break:break-word;background:var(--panel-2);bor
 .aisum{margin:12px 0 4px;padding:12px 14px;border-radius:10px;background:var(--panel-2);border:1px solid var(--line)}
 
 /* ---------- imposition / nesting */
+/* ---------- colours */
+.colours{padding:0;overflow:hidden}
+.col-head{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:14px 16px;border-bottom:1px solid var(--line)}
+.col-head h2{margin:0;font-size:15px;font-weight:650;letter-spacing:-.01em}
+.col-count{font-size:11.5px;font-weight:650;padding:2px 9px;border-radius:99px;background:var(--panel-2);border:1px solid var(--line)}
+.colours .quote{margin:14px 16px 0}
+.col-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px;padding:16px}
+@media (max-width:900px){.col-grid{grid-template-columns:1fr}}
+.col-grid h3{margin:0 0 8px;font-size:11.5px;text-transform:uppercase;letter-spacing:.07em;color:var(--muted);font-weight:650}
+.plates{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+.plate{display:flex;flex-direction:column;align-items:center;gap:4px;padding:8px 2px;border:1px solid var(--line);border-radius:10px;background:var(--panel-2)}
+.plate.off{border-style:dashed;opacity:.45;background:none}
+.plate b{display:grid;place-items:center;width:28px;height:28px;border-radius:50%;font-size:12px;color:#fff}
+.plate span{font-size:11.5px;font-weight:550}
+.col-sub{margin:8px 0 0;font-size:12.5px;color:var(--muted)}
+.rgbchip{display:inline-flex;align-items:center;gap:5px;margin-top:6px;padding:2px 9px;border-radius:99px;background:var(--warn-soft);color:var(--warn);font-size:11.5px;font-weight:650}
+.inklist{list-style:none;margin:0;padding:0}
+.inklist li{display:flex;align-items:center;gap:10px;padding:7px 0;border-top:1px solid var(--line)}
+.inklist li:first-child{border-top:0}
+.sw{flex:none;width:16px;height:16px;border-radius:50%;border:1px solid rgba(0,0,0,.15);background:repeating-linear-gradient(45deg,transparent 0 3px,var(--line-2) 3px 4px)}
+.inklist .t{flex:1;min-width:0}
+.inklist .t b{display:block;font-size:13.5px;font-weight:550;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.inklist .t small{display:block;font-size:12px;color:var(--muted)}
+.inklist .t small.w{color:var(--warn)}
+.inklist .n{flex:none;font-size:12px;color:var(--muted);white-space:nowrap}
+.inklist svg{flex:none;width:16px;height:16px;color:var(--warn)}
+.col-notes{border-top:1px solid var(--line);padding:12px 16px;display:grid;gap:6px}
+.col-notes p{margin:0;display:flex;gap:8px;font-size:12.5px;color:var(--muted)}
+.col-notes p.w{color:var(--ink)}
+.col-notes svg{flex:none;width:15px;height:15px;margin-top:1px}
+.col-notes p.w svg{color:var(--warn)}
 .nest{padding:0;overflow:hidden}
 .nest-head{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:14px 16px;border-bottom:1px solid var(--line)}
 .nest-head h2{margin:0;font-size:15px;font-weight:650;letter-spacing:-.01em}
@@ -924,6 +955,58 @@ const ALERT_ICON = {
   note:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.01"/></svg>',
 };
 
+/* ---------- colours */
+const PLATES = [["c","Cyan","C","#00aeef"],["m","Magenta","M","#ec008c"],["y","Yellow","Y","#fff200"],["k","Black","K","#231f20"]];
+const PRINTED_ROLES = new Set(["White ink", "Varnish / coating"]);
+const WARN_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 9v4M12 17h.01"/><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/></svg>';
+const INFO_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg>';
+const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
+function colourSummary(c){
+  const plates = PLATES.filter(([k]) => c.process[k]);
+  const inks = c.inks.filter(i => i.group !== "system");
+  const extra = c.inks.filter(i => i.role && PRINTED_ROLES.has(i.role));
+  const parts = [];
+  if (plates.length === 4) parts.push("CMYK"); else if (plates.length) parts.push(`CMYK (${plates.map(p => p[2]).join(" ")} only)`);
+  parts.push(...inks.map(i => i.name), ...extra.map(i => `${i.role} (${i.name})`));
+  const missing = (c.pantone_callouts || []).filter(p => !p.in_file).map(p => p.name);
+  return { count: plates.length + inks.length + extra.length,
+    text: (parts.join(" + ") || "No printing colours found") + (missing.length ? ` · ${missing.join(", ")} called out but not in the file` : "") };
+}
+const sw = col => `<span class="sw" ${col ? `style="background:${esc(col)}"` : ""} aria-hidden="true"></span>`;
+function inkRow(i, matched){
+  const sub = i.role ? `“${esc(i.name)}”` : (i.group === "pantone" ? "PANTONE spot ink" : "Spot ink") + (matched ? " · matches the legend" : "");
+  return `<li>${sw(i.swatch)}<div class="t"><b title="${esc(i.name)}">${esc(i.role || i.name)}</b><small>${sub}</small></div><span class="n num">${i.objects ? plural(i.objects, "item") : "unused"}</span></li>`;
+}
+function coloursHTML(c){
+  const inks = c.inks.filter(i => i.group !== "system"), system = c.inks.filter(i => i.group === "system");
+  const callouts = c.pantone_callouts || [], missing = callouts.filter(p => !p.in_file);
+  const matched = new Set(callouts.filter(p => p.in_file && p.ink).map(p => p.ink));
+  const sum = colourSummary(c);
+  const imgs = [["cmyk","CMYK"],["rgb","RGB"],["gray","greyscale"],["spot","spot colour"],["other","other"]].filter(([k]) => c.images[k] > 0).map(([k, l]) => `${c.images[k]} ${l}`);
+  const warn = n => n.startsWith("RGB") || n.includes("not in a spot colour") || n.includes("would print") || n.includes("is called out");
+  const callRow = m => `<li>${sw(m.built_as && m.built_as.swatch)}<div class="t"><b title="Read as “${esc(m.text)}”${m.source === "ocr" ? " from outlined text" : ""}">${esc(m.name)}</b>
+    <small class="w">Called out, not in the file</small><small${m.matches ? ` title="Also used on ${plural(m.matches, "other item")} of the artwork"` : ""}>${m.built_as ? `Built in <span style="white-space:nowrap">${esc(m.built_as.colour)}</span>` : "No spot ink for it"}</small></div>${WARN_SVG}</li>`;
+  return `<section class="card colours" aria-label="Colours">
+    <div class="col-head"><h2>Colours</h2><span class="col-count" title="CMYK plates used, PANTONE and other spot inks, white ink and varnish">${plural(sum.count, "printing colour")}</span></div>
+    <div class="quote"><span>Prints in: <span id="colline">${esc(sum.text)}</span></span>
+      <button class="btn" id="copycol"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg>Copy</button></div>
+    <div class="col-grid">
+      <div><h3 title="The CMYK plates the artwork prints on. Dielines, crop marks and info panels are left out.">Process (CMYK)</h3>
+        <div class="plates">${PLATES.map(([k, n, l, col]) => `<div class="plate${c.process[k] ? "" : " off"}" title="${n}: ${c.process[k] ? "used" : "not used"}"><b style="background:${col};${k === "y" ? "color:#231f20" : ""}">${l}</b><span>${c.process[k] ? "Used" : "Unused"}</span></div>`).join("")}</div>
+        <p class="col-sub">${c.process.objects ? `${plural(c.process.objects, "item")} in process colour` : "No vector or text in process colour"}${imgs.length ? ` · Images: ${imgs.join(", ")}` : ""}</p>
+        ${c.rgb.objects || c.rgb.images ? `<span class="rgbchip">${WARN_SVG.replace("<svg", '<svg style="width:13px;height:13px"')}RGB in file</span>` : ""}
+      </div>
+      <div><h3 title="Named inks printed on their own plate: PANTONE (PMS) and any other spot colour">PANTONE &amp; spot inks</h3>
+        ${inks.length || missing.length ? `<ul class="inklist">${inks.map(i => inkRow(i, matched.has(i.name))).join("")}${missing.map(callRow).join("")}</ul>` : `<p class="col-sub" style="margin:0">None. Prints in process colours only.</p>`}
+      </div>
+      <div><h3 title="Technical colours that don't print as artwork: dieline, folds, scores, glue, white ink, varnish, registration">System colours</h3>
+        ${system.length || c.unseparated.length ? `<ul class="inklist">${system.map(i => inkRow(i)).join("")}${c.unseparated.map(u => `<li>${sw(u.swatch)}<div class="t"><b>${esc(u.role)}</b><small class="w" title="Drawn in ${esc(u.colour)}${u.layer ? ` on layer “${esc(u.layer)}”` : ""}">${esc(u.colour.split(" and ")[0])}${u.colour.includes(" and ") ? " + more" : ""} · not a spot colour</small></div>${WARN_SVG}</li>`).join("")}</ul>` : `<p class="col-sub" style="margin:0">None found.</p>`}
+      </div>
+    </div>
+    ${c.notes.length ? `<div class="col-notes">${c.notes.map(n => `<p class="${warn(n) ? "w" : ""}">${warn(n) ? WARN_SVG : INFO_SVG}<span>${esc(n)}</span></p>`).join("")}</div>` : ""}
+  </section>`;
+}
+
 function renderResult(){
   const page = data.pages[pageIdx], res = page.result, ai = page.ai_review || null;
   const keys = mainKeys(res);
@@ -986,6 +1069,8 @@ function renderResult(){
       </div>
     </section>
 
+    ${page.colours ? coloursHTML(page.colours) : ""}
+
     <section class="card nest" id="nest" aria-label="Imposition and nesting"></section>
 
 
@@ -1036,6 +1121,7 @@ function renderResult(){
   if ($("#copyflat")) $("#copyflat").onclick = async () => {
     try { await navigator.clipboard.writeText(`${fmt(flat.w)} × ${fmt(flat.h)}`); $("#copyflat").lastChild.textContent = "Copied"; setTimeout(() => $("#copyflat") && ($("#copyflat").lastChild.textContent = "Copy"), 1500); } catch {}
   };
+  if ($("#copycol")) $("#copycol").onclick = async () => { try { await navigator.clipboard.writeText("Colours: " + $("#colline").textContent); $("#copycol").lastChild.textContent = "Copied"; setTimeout(() => $("#copycol") && ($("#copycol").lastChild.textContent = "Copy"), 1500); } catch {} };
   $("#copy").onclick = async () => { try { await navigator.clipboard.writeText($("#salesline").textContent); $("#copy").lastChild.textContent = "Copied"; setTimeout(() => $("#copy") && ($("#copy").lastChild.textContent = "Copy"), 1500); } catch {} };
   document.querySelectorAll("[data-tab]").forEach(b => b.onclick = () => { detailTab = b.dataset.tab; document.querySelectorAll("[data-tab]").forEach(x => x.setAttribute("aria-selected", x === b)); renderTab(); });
   if ($("#alertbox")) $("#alertbox").addEventListener("toggle", e => { alertsOpen = e.target.open; store.set("dimAlertsOpen", alertsOpen); });

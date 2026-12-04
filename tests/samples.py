@@ -207,3 +207,93 @@ if __name__ == "__main__":
     for name, fn in ALL.items():
         (out / f"{name}.pdf").write_bytes(fn())
         print("wrote", out / f"{name}.pdf")
+
+
+# ---------------------------------------------------------------- colour report
+
+def _ink_pdf(w_in, h_in, content: str, inks: dict, extra_res=None) -> bytes:
+    pdf = pikepdf.new()
+    cs = pikepdf.Dictionary({"/" + k: _sep(pdf, n, c) for k, (n, c) in inks.items()})
+    font = pdf.make_indirect(pikepdf.Dictionary(Type=pikepdf.Name.Font, Subtype=pikepdf.Name.Type1,
+                                                BaseFont=pikepdf.Name.Helvetica))
+    res = pikepdf.Dictionary(ColorSpace=cs, Font=pikepdf.Dictionary(F1=font))
+    for k, v in (extra_res(pdf) if extra_res else {}).items():
+        res[k] = v
+    page = pikepdf.Dictionary(Type=pikepdf.Name.Page, MediaBox=[0, 0, w_in * IN, h_in * IN], Resources=res,
+                              Contents=pdf.make_stream(content.encode()))
+    pdf.pages.append(pikepdf.Page(page))
+    out = io.BytesIO()
+    pdf.save(out)
+    return out.getvalue()
+
+
+def ink_file() -> bytes:
+    """8 × 6 in carton: CMYK art using C and Y only, black text, a PANTONE fill, a PANTONE
+    gradient, white ink, an RGB patch, glue flap tint, DieLine / Fold Line / Scoreline and
+    crop marks in Registration."""
+    x0, y0, x1, y1 = IN, IN, 7 * IN, 5 * IN
+
+    def shading(pdf):
+        sh = pdf.make_indirect(pikepdf.Dictionary(
+            ShadingType=2, ColorSpace=_sep(pdf, "PANTONE 300 C", (1, 0.44, 0, 0)), Coords=[0, 0, 100, 0],
+            Function=pdf.make_indirect(pikepdf.Dictionary(FunctionType=2, Domain=[0, 1], C0=[0], C1=[1], N=1))))
+        return {"/Shading": pikepdf.Dictionary(Sh1=sh)}
+
+    content = "\n".join([
+        f"1 0 1 0 k {x0+10} {y0+10} 100 80 re f",
+        f"/P1 cs 1 scn {x0+130} {y0+10} 60 60 re f",
+        f"/WI cs 1 scn {x0+10} {y0+100} 120 60 re f",
+        f"1 0 0 rg {x0+200} {y0+100} 20 20 re f",
+        f"q {x0+240} {y0+10} 100 60 re W n 1 0 0 1 {x0+240} {y0+10} cm /Sh1 sh Q",
+        f"BT /F1 12 Tf 0 0 0 1 k {x0+20} {y0+200} Td (Hello carton) Tj ET",
+        f"/GF cs 0.3 scn {x0} {y0} 30 {y1-y0} re f",
+        f"/DL CS 1 SCN 0.5 w {x0} {y0} {x1-x0} {y1-y0} re S",
+        f"/FL CS 1 SCN 0.5 w [4 2] 0 d {x0+2*IN} {y0} m {x0+2*IN} {y1} l S",
+        f"/SL CS 1 SCN 0.5 w [] 0 d {x0+4*IN} {y0} m {x0+4*IN} {y1} l S",
+        f"/RG CS 1 SCN 0.25 w {x0} {y0-30} m {x0} {y0-10} l S {x0-30} {y0} m {x0-10} {y0} l S",
+        f"{x1} {y1+10} m {x1} {y1+30} l S {x1+10} {y1} m {x1+30} {y1} l S",
+    ])
+    return _ink_pdf(8, 6, content, {
+        "P1": ("PANTONE 7533 C", (0.1, 0.3, 0.5, 0.6)), "WI": ("White_Ink", (0.25, 0, 0, 0)),
+        "DL": ("DieLine", (0, 1, 0, 0)), "FL": ("Fold Line", (1, 0, 0, 0)), "SL": ("Scoreline", (0, 0, 1, 0)),
+        "GF": ("Glue Flaps", (0, 0.5, 0.5, 0)), "RG": ("All", (1, 1, 1, 1)),
+    }, shading)
+
+
+def process_die_file() -> bytes:
+    """5 × 4 in label whose die line is a thin 100% magenta CMYK stroke (no spot colour)."""
+    return _ink_pdf(5, 4, f"0 0 0 1 k {IN+10} {IN+10} 100 40 re f\n0 1 0 0 K 0.3 w {IN} {IN} {3*IN} {2*IN} re S", {})
+
+
+NAVY = "1 1 0.22 0.25"
+
+
+def callout_file(outlined: bool = False) -> bytes:
+    """8 × 6 in mailer in CMYK only: two navy panels and a legend with a navy swatch labelled
+    "PANTONE 2746 C" (live text, or an image of the words standing in for outlined text),
+    plus (live only) "PMS 186 C" beside a real PANTONE 186 C spot swatch."""
+    content = [
+        f"{NAVY} k {IN} {IN*2} {IN*3} {IN*3} re f",
+        f"{NAVY} k {IN*4.5} {IN*2} {IN*2.5} {IN*3} re f",
+        f"/P186 cs 1 scn {IN*6} {IN*0.5} {IN*0.6} {IN*0.6} re f",
+        f"{NAVY} k {IN*0.5} {IN*0.4} {IN} {IN} re f",
+    ]
+    extra = None
+    if outlined:
+        import pymupdf
+        t = pymupdf.open()
+        tp = t.new_page(width=180, height=40)
+        tp.insert_text((6, 28), "PANTONE 2746 C", fontname="hebo", fontsize=22)
+        png = tp.get_pixmap(matrix=pymupdf.Matrix(4, 4)).tobytes("png")
+        pix = pymupdf.Pixmap(png)
+
+        def extra(pdf):
+            img = pdf.make_stream(pix.samples, Type=pikepdf.Name.XObject, Subtype=pikepdf.Name.Image,
+                                  Width=pix.width, Height=pix.height, ColorSpace=pikepdf.Name.DeviceRGB, BitsPerComponent=8)
+            return {"/XObject": pikepdf.Dictionary(Im1=img)}
+
+        content.append(f"q 180 0 0 40 {IN*1.6} {IN*0.6} cm /Im1 Do Q")
+    else:
+        content.append(f"BT /F1 14 Tf 0 0 0 1 k {IN*6.7} {IN*0.7} Td (PMS 186 C) Tj ET")
+        content.append(f"BT /F1 18 Tf 0 0 0 1 k {IN*1.7} {IN*0.8} Td (PANTONE 2746 C) Tj ET")
+    return _ink_pdf(8, 6, "\n".join(content), {"P186": ("PANTONE 186 C", (0, 1, 0.81, 0.04))}, extra)

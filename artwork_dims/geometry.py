@@ -16,6 +16,8 @@ from dataclasses import dataclass, field
 
 import pikepdf
 
+from .inks import swatches_of
+
 Matrix = tuple[float, float, float, float, float, float]
 IDENTITY: Matrix = (1.0, 0.0, 0.0, 1.0, 0.0, 0.0)
 
@@ -129,6 +131,16 @@ class ImageRec:
     layer: str | None
     width_px: int
     height_px: int
+    cs: str = ""                       # colour space as _describe_cs gives it; "mask" for a stencil mask
+    paint_cs: str | None = None        # a stencil mask's paint colour space and colour
+    paint_color: tuple[float, ...] = ()
+
+
+@dataclass
+class TextRec:
+    cs: str
+    color: tuple[float, ...]
+    at: tuple[float, float]            # text origin, PDF points
 
 
 @dataclass
@@ -138,6 +150,8 @@ class PageGeometry:
     spot_colors: set[str] = field(default_factory=set)
     layers: set[str] = field(default_factory=set)
     hidden_layers: set[str] = field(default_factory=set)
+    text: list[TextRec] = field(default_factory=list)
+    swatches: dict[str, str] = field(default_factory=dict)   # spot ink -> "#rrggbb"
     truncated: bool = False
     operator_count: int = 0
 
@@ -169,13 +183,16 @@ def _name(o) -> str:
     return s[1:] if s.startswith("/") else s
 
 
-def _resolve_cs(name: str, resources) -> str:
+def _resolve_cs(name: str, resources, swatches: dict[str, str] | None = None) -> str:
     if name in ("DeviceGray", "DeviceRGB", "DeviceCMYK", "Pattern"):
         return name
     try:
         cs = resources.ColorSpace[pikepdf.Name("/" + name)]
     except Exception:
         return name
+    if swatches is not None:
+        for k, v in swatches_of(cs).items():
+            swatches.setdefault(k, v)
     return _describe_cs(cs)
 
 
@@ -197,8 +214,8 @@ def _describe_cs(cs) -> str:
                 return {1: "DeviceGray", 3: "DeviceRGB", 4: "DeviceCMYK"}.get(n, "ICCBased")
             except Exception:
                 return "ICCBased"
-        if family == "Indexed":
-            return "Indexed"
+        if family == "Indexed" and len(cs) > 1:
+            return _describe_cs(cs[1])
         return family
     return "Unknown"
 
@@ -245,6 +262,20 @@ class _Walker:
         cur: tuple[float, float] | None = None   # untransformed current point
         start: tuple[float, float] | None = None
         pending_clip = False
+        tm: Matrix = IDENTITY
+        tlm: Matrix = IDENTITY
+        leading = 0.0
+        render_mode = 0
+
+        def show_text():
+            if render_mode in (3, 7):        # invisible / clip only
+                return
+            stroke_only = render_mode in (1, 5)
+            cs, col = (gs.stroke_cs, gs.stroke_color) if stroke_only else (gs.fill_cs, gs.fill_color)
+            self.geo.text.append(TextRec(cs=cs, color=col, at=apply(mat_mul(tm, gs.ctm), 0, 0)))
+            if cs.startswith("Separation:") or cs.startswith("DeviceN:"):
+                for n in cs.split(":", 1)[1].split("|"):
+                    self.geo.spot_colors.add(n)
 
         def cur_layer():
             for name in reversed(layer_stack):
@@ -319,9 +350,30 @@ class _Walker:
                     except Exception:
                         pass
                 elif op == "CS":
-                    gs.stroke_cs = _resolve_cs(_name(operands[0]), resources)
+                    gs.stroke_cs = _resolve_cs(_name(operands[0]), resources, self.geo.swatches)
                 elif op == "cs":
-                    gs.fill_cs = _resolve_cs(_name(operands[0]), resources)
+                    gs.fill_cs = _resolve_cs(_name(operands[0]), resources, self.geo.swatches)
+                # ---- text (colour and position only)
+                elif op == "BT":
+                    tm = tlm = IDENTITY
+                elif op == "Tm":
+                    tm = tlm = tuple(_num(v) for v in operands)  # type: ignore[assignment]
+                elif op in ("Td", "TD"):
+                    tx, ty = _num(operands[0]), _num(operands[1])
+                    if op == "TD":
+                        leading = -ty
+                    tm = tlm = mat_mul((1, 0, 0, 1, tx, ty), tlm)
+                elif op == "TL":
+                    leading = _num(operands[0])
+                elif op == "T*":
+                    tm = tlm = mat_mul((1, 0, 0, 1, 0, -leading), tlm)
+                elif op == "Tr":
+                    render_mode = int(_num(operands[0]))
+                elif op in ("Tj", "TJ"):
+                    show_text()
+                elif op in ("'", '"'):
+                    tm = tlm = mat_mul((1, 0, 0, 1, 0, -leading), tlm)
+                    show_text()
                 elif op in ("SC", "SCN"):
                     gs.stroke_color = tuple(_num(v) for v in operands if not isinstance(v, pikepdf.Name))
                 elif op in ("sc", "scn"):
@@ -431,12 +483,25 @@ class _Walker:
                     sub = _name(xo.get("/Subtype", ""))
                     if sub == "Image":
                         corners = [T(0, 0), T(1, 0), T(1, 1), T(0, 1)]
+                        mask = bool(xo.get("/ImageMask", False))
+                        ics = "mask" if mask else ""
+                        if not mask and "/ColorSpace" in xo:
+                            raw = xo.ColorSpace
+                            if isinstance(raw, pikepdf.Name) and _name(raw) not in ("DeviceGray", "DeviceRGB", "DeviceCMYK"):
+                                ics = _resolve_cs(_name(raw), resources, self.geo.swatches)
+                            else:
+                                ics = _describe_cs(raw)
+                                for k, v in swatches_of(raw).items():
+                                    self.geo.swatches.setdefault(k, v)
                         self.geo.images.append(ImageRec(
                             bbox=points_bbox(corners),  # type: ignore[arg-type]
                             clip=gs.clip,
                             layer=cur_layer(),
                             width_px=int(xo.get("/Width", 0)),
                             height_px=int(xo.get("/Height", 0)),
+                            cs=ics,
+                            paint_cs=gs.fill_cs if mask else None,
+                            paint_color=gs.fill_color if mask else (),
                         ))
                     elif sub == "Form":
                         fm = tuple(_num(v) for v in xo.get("/Matrix", [1, 0, 0, 1, 0, 0]))

@@ -10,9 +10,11 @@ import pikepdf
 import pymupdf
 
 from .classify import PT_PER_IN, art_extents, classify, trim_from_marks, union_bbox
+from .colors import build_colour_report, resource_inks
 from .dimensions import PRODUCT_TYPES, PageFacts, _clusters, _fold_segments, compute
 from .geometry import Rect, extract_page_geometry
 from .infoblocks import apply_info_blocks, find_info_blocks, in_blocks
+from .pantone_callouts import add_pantone_callouts, find_pantone_callouts, live_words, ocr_enabled, ocr_words
 from .textdims import find_callouts
 
 MAX_PAGES = 4
@@ -137,7 +139,10 @@ def _pixel_content_bbox(png: bytes, zoom: float, media: Rect) -> Rect | None:
     return (media[0] + x0, media[3] - y1, media[0] + x1, media[3] - y0)
 
 
-def analyze_pdf(data: bytes, product_type: str | None = None, max_pages: int = MAX_PAGES) -> dict:
+def analyze_pdf(data: bytes, product_type: str | None = None, max_pages: int = MAX_PAGES,
+                ocr: bool | None = None) -> dict:
+    if ocr is None:
+        ocr = ocr_enabled()
     if product_type not in PRODUCT_TYPES:
         product_type = None
     pdf = pikepdf.open(io.BytesIO(data))
@@ -187,6 +192,17 @@ def analyze_pdf(data: bytes, product_type: str | None = None, max_pages: int = M
                 + "; ".join(f"{b.as_dict()['width_in']}″ × {b.as_dict()['height_in']}″ with "
                             + ", ".join(b.keywords[:4]) for b in blocks) + "). Turn on 'Info areas' in the preview to see "
                 "what was left out.")
+
+        # Inks and system colours, then PANTONEs named in a legend or beside a swatch:
+        # live text first, OCR for outlined text.
+        colours = build_colour_report(geo, cls, res.product_type, in_info=lambda r: in_blocks(r, blocks),
+                                      resources=resource_inks(pobj))
+        named, named_from = find_pantone_callouts(live_words(spans, media)), "text"
+        if not named and ocr:
+            words = ocr_words(data, i)
+            if words:
+                named, named_from = find_pantone_callouts(words), "ocr"
+        add_pantone_callouts(colours, named, named_from, geo, cls, media)
 
         from .dimensions import best_trim  # local to avoid cycle in type checkers
         trim_rect, _, _ = best_trim(facts)
@@ -271,6 +287,7 @@ def analyze_pdf(data: bytes, product_type: str | None = None, max_pages: int = M
                 "content_truncated": geo.truncated,
                 "info_blocks": [b.as_dict() for b in blocks],
             },
+            "colours": colours,
             "fold_lines_in": fold_lines,
             "callouts": [c.as_dict() for c in callouts],
             "text_sample": text[:1500],
