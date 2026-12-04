@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import base64
 import io
+import logging
+import os
 import re
 
 import numpy as np
@@ -10,11 +12,9 @@ import pikepdf
 import pymupdf
 
 from .classify import PT_PER_IN, art_extents, classify, trim_from_marks, union_bbox
-from .colors import build_colour_report, resource_inks
 from .dimensions import PRODUCT_TYPES, PageFacts, _clusters, _fold_segments, compute
 from .geometry import Rect, extract_page_geometry
 from .infoblocks import apply_info_blocks, find_info_blocks, in_blocks
-from .pantone_callouts import add_pantone_callouts, find_pantone_callouts, live_words, ocr_enabled, ocr_words
 from .textdims import find_callouts
 
 MAX_PAGES = 4
@@ -139,10 +139,30 @@ def _pixel_content_bbox(png: bytes, zoom: float, media: Rect) -> Rect | None:
     return (media[0] + x0, media[3] - y1, media[0] + x1, media[3] - y0)
 
 
+def _colours(geo, cls, product_type, blocks, pobj, spans, media, data, index, ocr) -> dict | None:
+    """Colours section. Optional: any failure here leaves it out instead of failing the measurement."""
+    try:
+        from .colors import build_colour_report, resource_inks
+        from .pantone_callouts import add_pantone_callouts, find_pantone_callouts, live_words, ocr_words
+
+        colours = build_colour_report(geo, cls, product_type, in_info=lambda r: in_blocks(r, blocks),
+                                      resources=resource_inks(pobj))
+        named, named_from = find_pantone_callouts(live_words(spans, media)), "text"
+        if not named and ocr:
+            words = ocr_words(data, index)
+            if words:
+                named, named_from = find_pantone_callouts(words), "ocr"
+        add_pantone_callouts(colours, named, named_from, geo, cls, media)
+        return colours
+    except Exception:
+        logging.getLogger(__name__).exception("colour report failed")
+        return None
+
+
 def analyze_pdf(data: bytes, product_type: str | None = None, max_pages: int = MAX_PAGES,
                 ocr: bool | None = None) -> dict:
     if ocr is None:
-        ocr = ocr_enabled()
+        ocr = os.environ.get("ARTWORK_DIMS_OCR") != "0"
     if product_type not in PRODUCT_TYPES:
         product_type = None
     pdf = pikepdf.open(io.BytesIO(data))
@@ -195,14 +215,7 @@ def analyze_pdf(data: bytes, product_type: str | None = None, max_pages: int = M
 
         # Inks and system colours, then PANTONEs named in a legend or beside a swatch:
         # live text first, OCR for outlined text.
-        colours = build_colour_report(geo, cls, res.product_type, in_info=lambda r: in_blocks(r, blocks),
-                                      resources=resource_inks(pobj))
-        named, named_from = find_pantone_callouts(live_words(spans, media)), "text"
-        if not named and ocr:
-            words = ocr_words(data, i)
-            if words:
-                named, named_from = find_pantone_callouts(words), "ocr"
-        add_pantone_callouts(colours, named, named_from, geo, cls, media)
+        colours = _colours(geo, cls, res.product_type, blocks, pobj, spans, media, data, i, ocr)
 
         from .dimensions import best_trim  # local to avoid cycle in type checkers
         trim_rect, _, _ = best_trim(facts)

@@ -22,9 +22,20 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, RedirectResponse
 
+import sys
+import traceback
+
 from artwork_dims import intake, storage
-from artwork_dims.analyze import analyze
 from artwork_dims.dimensions import PRODUCT_TYPES
+
+# Imported defensively so a failure in the analysis code still leaves /api/config and /api/health up,
+# and /api/health can say what went wrong.
+try:
+    from artwork_dims.analyze import analyze
+    IMPORT_ERROR: str | None = None
+except Exception:
+    analyze = None
+    IMPORT_ERROR = traceback.format_exc()
 
 MAX_BYTES = int(float(os.environ.get("ARTWORK_DIMS_MAX_MB", "1024")) * 1024 * 1024)
 # Above this the page sends the file to storage first. Vercel Functions take ~4.5 MB per request;
@@ -69,6 +80,17 @@ def config():
     }
 
 
+@app.get("/api/health")
+def health():
+    out = {"ok": IMPORT_ERROR is None, "python": sys.version.split()[0], "import_error": IMPORT_ERROR}
+    try:
+        from artwork_dims.pantone_callouts import TESSDATA, ocr_enabled
+        out.update(ocr=ocr_enabled(), tessdata=(TESSDATA / "eng.traineddata").exists())
+    except Exception:
+        out.update(ocr=False, colours_error=traceback.format_exc())
+    return out
+
+
 @app.post("/api/upload-url")
 def upload_url(authorization: str | None = Header(default=None)):
     _auth(authorization)
@@ -90,6 +112,8 @@ async def analyze_endpoint(
     authorization: str | None = Header(default=None),
 ):
     _auth(authorization)
+    if analyze is None:
+        raise HTTPException(503, "The measuring engine failed to load. Open /api/health for details.")
     try:
         if file is not None:
             f = file.file
